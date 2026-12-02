@@ -1,114 +1,104 @@
+# Gestão de Cursos — API REST com GitHub OAuth 2.0
+
+API REST para gerenciamento acadêmico de **cursos**, **turmas**, **alunos** e **matrículas**, desenvolvida com **TypeScript**, **Hono**, **Cloudflare Workers** e **Cloudflare D1 (SQLite)**, com autenticação via **GitHub OAuth 2.0**.
+
 ## Tecnologias utilizadas
 
-- **TypeScript:** linguagem de programação.
-- **Hono:** framework utilizado para desenvolver a aplicação e suas rotas.
-- **Cloudflare Workers:** ambiente de execução da aplicação.
-- **GitHub OAuth 2.0:** protocolo de autorização utilizado no login.
-- **GitHub REST API:** serviço utilizado para consultar as informações do usuário autenticado.
+- **TypeScript:** tipagem estática em toda a aplicação.
+- **Hono:** roteamento da API REST e middlewares de autenticação/autorização.
+- **Cloudflare Workers:** ambiente de execução serverless.
+- **Cloudflare D1 (SQLite):** banco de dados relacional com migrações SQL.
+- **GitHub OAuth 2.0 + Web Crypto API:** login OAuth e sessão por cookie assinado (HMAC-SHA256).
 
-## Funcionalidades
+## Estrutura atual do projeto
 
-- Login utilizando uma conta do GitHub.
-- Redirecionamento para autorização OAuth 2.0.
-- Recebimento do código de autorização.
-- Validação do parâmetro `state`.
-- Troca do código de autorização por um token de acesso.
-- Consulta das informações do usuário na API do GitHub.
-- Exibição do nome, identificador e foto de perfil.
+```text
+migrations/
+  0001_schema.sql        # Criação das tabelas relacionais e índices
+  0002_seed.sql          # Dados iniciais de exemplo
 
-## Funcionamento da autenticação
+src/
+  index.ts               # Ponto de entrada do Worker
+  app.ts                 # Registro das rotas e tratamento global de erros
+  types.ts               # Tipos das entidades e do ambiente
+  lib/
+    session.ts           # Assinatura e verificação do cookie de sessão (HMAC-SHA256)
+    validation.ts        # Validação de IDs, campos e payloads JSON
+  middleware/
+    auth.ts              # loadSession, requireAuth e requireAdmin (RBAC)
+  routes/
+    auth.ts              # Fluxo GitHub OAuth 2.0 e logout
+    cursos.ts            # CRUD REST /api/cursos
+    turmas.ts            # CRUD REST /api/turmas
+```
 
-O processo de autenticação ocorre nas seguintes etapas:
+## Modelagem do banco de dados (D1 / SQLite)
 
-1. O usuário acessa a página inicial e seleciona **Login com GitHub**.
-2. A aplicação redireciona o navegador para a página de autorização do GitHub.
-3. O usuário autoriza o acesso às informações solicitadas.
-4. O GitHub redireciona o usuário para a aplicação, enviando um código temporário de autorização.
-5. A aplicação valida o parâmetro `state` e envia o código recebido ao GitHub para solicitar um `access_token`.
-6. Com o token, a aplicação consulta o endpoint `/user` da GitHub REST API.
-7. Os dados retornados são apresentados em uma página de boas-vindas.
+- **`usuarios`**: contas autenticadas via GitHub OAuth (`papel`: `admin` ou `aluno`).
+- **`cursos`**: catálogo de cursos (`nome`, `descricao`, `carga_horaria`).
+- **`turmas`**: turmas vinculadas a um curso (`curso_id`, `codigo`, `nome`, `professor`, `periodo`, `vagas`).
+- **`alunos`**: cadastro de alunos (`nome`, `email`, `matricula`, `usuario_id`, `github_login`).
+- **`matriculas`**: relacionamento **N:N** entre `alunos` e `turmas` com controle de unicidade e `status` (`ativa`, `concluida`, `cancelada`).
 
-O token de acesso é utilizado apenas pelo backend e não é exibido ao usuário.
+## Como executar localmente
 
-## Como executar o projeto
-
-### Pré-requisitos
-
-- Node.js e npm instalados.
-- Uma conta no GitHub.
-- Um OAuth App cadastrado nas configurações de desenvolvedor do GitHub.
-
-### 1. Clonar e instalar
+### 1. Instalar dependências
 
 ```bash
-git clone URL_DO_REPOSITORIO
-cd workspace
 npm install
 ```
 
-### 2. Configurar o OAuth App
+### 2. Configurar variáveis de ambiente
 
-Acesse as configurações de desenvolvedor do GitHub e crie um OAuth App.
-
-Configure a URL de redirecionamento:
-
-```text
-http://127.0.0.1:8787/auth/github/callback
-```
-
-### 3. Configurar variáveis de ambiente
-
-Crie um arquivo `.dev.vars` na raiz do projeto:
+Crie o arquivo `.dev.vars` na raiz do projeto:
 
 ```ini
 GITHUB_CLIENT_ID="seu_client_id"
 GITHUB_CLIENT_SECRET="seu_client_secret"
 GITHUB_CALLBACK_URL="http://127.0.0.1:8787/auth/github/callback"
+
+# Opcionais:
+# SESSION_SECRET="chave-aleatoria-para-assinar-sessoes"
+# ADMIN_GITHUB_LOGINS="seu-usuario-github"
 ```
 
-As credenciais devem ser obtidas no OAuth App cadastrado no GitHub.
+> Caso `ADMIN_GITHUB_LOGINS` não seja informado, o primeiro usuário a realizar login pelo GitHub recebe o perfil `admin` automaticamente.
 
-### 4. Executar a aplicação
+### 3. Aplicar migrações do banco D1 local
+
+```bash
+npm run db:migrate
+```
+
+### 4. Iniciar a aplicação
 
 ```bash
 npm run dev
 ```
 
-Acesse:
+Acesse `http://127.0.0.1:8787` para autenticar com o GitHub.
 
-```text
-http://127.0.0.1:8787
-```
+## Endpoints implementados
 
-Clique em **Login com GitHub** e autorize a aplicação.
+| Método | Endpoint | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/` | Público | Página inicial com login e resumo da sessão |
+| GET | `/auth/github` | Público | Inicia o fluxo OAuth 2.0 com o GitHub |
+| GET | `/auth/github/callback` | Público | Valida `state`, cria/atualiza usuário e inicia a sessão |
+| GET / POST | `/auth/logout` | Autenticado | Encerra a sessão |
+| GET | `/api` | Público | Índice de endpoints disponíveis |
+| GET | `/api/cursos` | Autenticado | Lista cursos com quantidade de turmas |
+| GET | `/api/cursos/:id` | Autenticado | Detalhes de um curso e suas turmas |
+| POST | `/api/cursos` | Admin | Cria um novo curso (`201`) |
+| PUT | `/api/cursos/:id` | Admin | Atualiza um curso |
+| DELETE | `/api/cursos/:id` | Admin | Remove um curso |
+| GET | `/api/turmas` | Autenticado | Lista turmas (aceita `?curso_id=`) |
+| GET | `/api/turmas/:id` | Autenticado | Detalhes de uma turma |
+| POST | `/api/turmas` | Admin | Cria uma turma vinculada a um curso (`201`) |
+| PUT | `/api/turmas/:id` | Admin | Atualiza turma (impede vagas menores que ocupação ativa) |
+| DELETE | `/api/turmas/:id` | Admin | Remove uma turma |
 
-## Rotas
+## Próximas etapas
 
-| Método | Rota | Descrição |
-|---|---|---|
-| GET | `/` | Exibe a página inicial |
-| GET | `/auth/github` | Inicia a autorização OAuth |
-| GET | `/auth/github/callback` | Recebe a autorização, obtém o token e consulta os dados do usuário |
-
-## Segurança
-
-A aplicação utiliza o fluxo **Authorization Code** do OAuth 2.0.
-
-O parâmetro `state` é utilizado para validar a solicitação de autorização e reduzir o risco de ataques CSRF.
-
-As credenciais do OAuth App são mantidas em variáveis de ambiente, sem exposição no frontend.
-
-Esta versão não implementa PKCE nem sessões persistentes, pois seu objetivo é demonstrar o funcionamento básico do protocolo em um ambiente acadêmico. Esses recursos poderão ser acrescentados em versões futuras.
-
-## Resultado esperado
-
-Após realizar a autorização pelo GitHub, o usuário é redirecionado para uma página de boas-vindas contendo:
-
-- Nome do usuário.
-- Identificador da conta GitHub.
-- Foto de perfil.
-- Confirmação de autenticação realizada.
-
-![alt text](image.png)
-
-![alt text](image-1.png)
+- [ ] Implementar endpoints REST de alunos (`/api/alunos`) e matrículas (`/api/matriculas`).
+- [ ] Adicionar interfaces web de Administrador e Aluno consumindo a API REST (extra).
