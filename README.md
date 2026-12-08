@@ -1,56 +1,72 @@
-# Gestão de Cursos — API REST com GitHub OAuth 2.0
+# Gestão de Cursos — API REST + Front-end React (Vite + TypeScript)
 
-API REST para gerenciamento acadêmico de **cursos**, **turmas**, **alunos** e **matrículas**, desenvolvida com **TypeScript**, **Hono**, **Cloudflare Workers** e **Cloudflare D1 (SQLite)**, com autenticação via **GitHub OAuth 2.0**.
+Projeto acadêmico dividido de forma clara em duas aplicações independentes:
 
-## Tecnologias utilizadas
+- **Backend / API REST (`src/`):** TypeScript, Hono, Cloudflare Workers, Cloudflare D1 (SQLite) e autenticação GitHub OAuth 2.0, rodando em `http://127.0.0.1:8787`.
+- **Front-end (`frontend/`):** React 19, Vite, TypeScript, React Router e Lucide Icons consumindo a API via `fetch` com CORS e cookie de sessão, rodando em `http://127.0.0.1:3000`.
 
-- **TypeScript:** tipagem estática em toda a aplicação.
-- **Hono:** roteamento da API REST e middlewares de autenticação/autorização.
-- **Cloudflare Workers:** ambiente de execução serverless.
-- **Cloudflare D1 (SQLite):** banco de dados relacional com migrações SQL.
-- **GitHub OAuth 2.0 + Web Crypto API:** login OAuth e sessão por cookie assinado (HMAC-SHA256).
+---
 
-## Estrutura atual do projeto
+## Estrutura do projeto
 
 ```text
 migrations/
-  0001_schema.sql        # Criação das tabelas relacionais e índices
-  0002_seed.sql          # Dados iniciais de exemplo
+  0001_schema.sql          # Tabelas relacionais (usuarios, cursos, turmas, alunos, matriculas)
+  0002_seed.sql            # Dados iniciais de exemplo
 
-src/
-  index.ts               # Ponto de entrada do Worker
-  app.ts                 # Registro das rotas e tratamento global de erros
-  types.ts               # Tipos das entidades e do ambiente
+src/                       # SOMENTE API REST (Cloudflare Worker)
+  index.ts                 # Ponto de entrada do Worker
+  app.ts                   # CORS, middlewares e registro das rotas JSON
+  types.ts                 # Tipos das entidades e bindings
   lib/
-    session.ts           # Assinatura e verificação do cookie de sessão (HMAC-SHA256)
-    validation.ts        # Validação de IDs, campos e payloads JSON
+    session.ts             # Cookie de sessão assinado com HMAC-SHA256
+    validation.ts          # Validação de IDs, campos e JSON
   middleware/
-    auth.ts              # loadSession, requireAuth e requireAdmin (RBAC)
+    auth.ts                # loadSession, requireAuth (401) e requireAdmin (403)
   routes/
-    auth.ts              # Fluxo GitHub OAuth 2.0 e logout
-    cursos.ts            # CRUD REST /api/cursos
-    turmas.ts            # CRUD REST /api/turmas
+    auth.ts                # GitHub OAuth 2.0, logout e redirect para o front-end
+    cursos.ts              # CRUD REST /api/cursos
+    turmas.ts              # CRUD REST /api/turmas
+    alunos.ts              # CRUD REST /api/alunos
+    matriculas.ts          # Gestão de matrículas /api/matriculas
+    me.ts                  # Autoatendimento do aluno (/api/me) e resumo (/api/dashboard)
+
+frontend/                  # SOMENTE FRONT-END (React + Vite + TypeScript)
+  index.html
+  package.json
+  tsconfig.json
+  vite.config.ts
+  src/
+    main.tsx
+    App.tsx                # Rotas (/, /admin, /aluno) e sistema de Toast
+    types.ts               # Interfaces TypeScript do front-end
+    services/
+      api.ts               # Cliente HTTP fetch tipado com credentials: 'include'
+    components/
+      Layout.tsx           # Barra superior com avatar, perfil e navegação
+      StatCard.tsx         # Cards de métricas do painel administrativo
+      Toast.tsx            # Notificações visuais de sucesso e erro
+    pages/
+      HomePage.tsx         # Página inicial e login com GitHub
+      AdminPage.tsx        # Painel do Administrador (Cursos, Turmas, Alunos, Matrículas, Rotas API)
+      AlunoPage.tsx        # Portal do Aluno (Meus Dados, Minhas Matrículas, Turmas Disponíveis)
+    styles/
+      global.css           # Estilos responsivos
 ```
 
-## Modelagem do banco de dados (D1 / SQLite)
-
-- **`usuarios`**: contas autenticadas via GitHub OAuth (`papel`: `admin` ou `aluno`).
-- **`cursos`**: catálogo de cursos (`nome`, `descricao`, `carga_horaria`).
-- **`turmas`**: turmas vinculadas a um curso (`curso_id`, `codigo`, `nome`, `professor`, `periodo`, `vagas`).
-- **`alunos`**: cadastro de alunos (`nome`, `email`, `matricula`, `usuario_id`, `github_login`).
-- **`matriculas`**: relacionamento **N:N** entre `alunos` e `turmas` com controle de unicidade e `status` (`ativa`, `concluida`, `cancelada`).
+---
 
 ## Como executar localmente
 
-### 1. Instalar dependências
+### 1. Instalar dependências e aplicar o banco D1
 
 ```bash
 npm install
+npm --prefix frontend install
+npm run db:migrate
 ```
 
-### 2. Configurar variáveis de ambiente
-
-Crie o arquivo `.dev.vars` na raiz do projeto:
+### 2. Configurar `.dev.vars`
 
 ```ini
 GITHUB_CLIENT_ID="seu_client_id"
@@ -60,45 +76,57 @@ GITHUB_CALLBACK_URL="http://127.0.0.1:8787/auth/github/callback"
 # Opcionais:
 # SESSION_SECRET="chave-aleatoria-para-assinar-sessoes"
 # ADMIN_GITHUB_LOGINS="seu-usuario-github"
+# FRONTEND_URL="http://127.0.0.1:3000"
 ```
 
-> Caso `ADMIN_GITHUB_LOGINS` não seja informado, o primeiro usuário a realizar login pelo GitHub recebe o perfil `admin` automaticamente.
+> Se `ADMIN_GITHUB_LOGINS` não for informado, o primeiro usuário que fizer login via GitHub recebe o perfil `admin` automaticamente.
 
-### 3. Aplicar migrações do banco D1 local
+### 3. Subir a API e o Front-end (em dois terminais)
 
-```bash
-npm run db:migrate
-```
-
-### 4. Iniciar a aplicação
-
+Terminal 1 — **API REST** (`http://127.0.0.1:8787`):
 ```bash
 npm run dev
 ```
 
-Acesse `http://127.0.0.1:8787` para autenticar com o GitHub.
+Terminal 2 — **Front-end React + Vite** (`http://127.0.0.1:3000`):
+```bash
+npm run front
+```
 
-## Endpoints implementados
+Acesse **`http://127.0.0.1:3000`** no navegador e clique em **Entrar com GitHub**.
+
+---
+
+## Endpoints da API REST
 
 | Método | Endpoint | Permissão | Descrição |
 |---|---|---|---|
-| GET | `/` | Público | Página inicial com login e resumo da sessão |
-| GET | `/auth/github` | Público | Inicia o fluxo OAuth 2.0 com o GitHub |
-| GET | `/auth/github/callback` | Público | Valida `state`, cria/atualiza usuário e inicia a sessão |
+| GET | `/auth/github` | Público | Inicia o fluxo GitHub OAuth 2.0 |
+| GET | `/auth/github/callback` | Público | Valida `state`, cria sessão e redireciona para o front-end |
 | GET / POST | `/auth/logout` | Autenticado | Encerra a sessão |
-| GET | `/api` | Público | Índice de endpoints disponíveis |
+| GET | `/api` | Público | Índice de endpoints |
+| GET | `/api/dashboard` | Admin | Contadores gerais do painel |
 | GET | `/api/cursos` | Autenticado | Lista cursos com quantidade de turmas |
 | GET | `/api/cursos/:id` | Autenticado | Detalhes de um curso e suas turmas |
-| POST | `/api/cursos` | Admin | Cria um novo curso (`201`) |
+| POST | `/api/cursos` | Admin | Cria um curso (`201`) |
 | PUT | `/api/cursos/:id` | Admin | Atualiza um curso |
 | DELETE | `/api/cursos/:id` | Admin | Remove um curso |
 | GET | `/api/turmas` | Autenticado | Lista turmas (aceita `?curso_id=`) |
 | GET | `/api/turmas/:id` | Autenticado | Detalhes de uma turma |
-| POST | `/api/turmas` | Admin | Cria uma turma vinculada a um curso (`201`) |
-| PUT | `/api/turmas/:id` | Admin | Atualiza turma (impede vagas menores que ocupação ativa) |
+| POST | `/api/turmas` | Admin | Cria uma turma (`201`) |
+| PUT | `/api/turmas/:id` | Admin | Atualiza turma |
 | DELETE | `/api/turmas/:id` | Admin | Remove uma turma |
-
-## Próximas etapas
-
-- [ ] Implementar endpoints REST de alunos (`/api/alunos`) e matrículas (`/api/matriculas`).
-- [ ] Adicionar interfaces web de Administrador e Aluno consumindo a API REST (extra).
+| GET | `/api/alunos` | Admin | Lista alunos (aceita `?q=`) |
+| GET | `/api/alunos/:id` | Admin | Detalhes do aluno e matrículas |
+| POST | `/api/alunos` | Admin | Cadastra aluno (`201`) |
+| PUT | `/api/alunos/:id` | Admin | Atualiza aluno |
+| DELETE | `/api/alunos/:id` | Admin | Remove aluno |
+| GET | `/api/matriculas` | Admin | Lista matrículas (aceita `?turma_id=` e `?aluno_id=`) |
+| POST | `/api/matriculas` | Admin | Matricula aluno em turma validando vagas (`201`) |
+| PATCH | `/api/matriculas/:id` | Admin | Altera status (`ativa`, `concluida`, `cancelada`) |
+| DELETE | `/api/matriculas/:id` | Admin | Remove uma matrícula |
+| GET | `/api/me` | Autenticado | Dados e matrículas do usuário logado |
+| PUT | `/api/me` | Autenticado | Atualiza nome e e-mail do aluno logado |
+| GET | `/api/me/turmas-disponiveis` | Autenticado | Lista turmas disponíveis para matrícula |
+| POST | `/api/me/matriculas` | Autenticado | Matrícula do próprio aluno (`201`) |
+| DELETE | `/api/me/matriculas/:id` | Autenticado | Cancela uma matrícula do próprio aluno |
