@@ -229,10 +229,11 @@ authRoutes.get('/github/callback', async (c) => {
 
   const sessionToken = await createSessionToken(usuario.id, getSessionSecret(c.env))
 
+  const isHttps = new URL(c.req.url).protocol === 'https:'
   setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
     httpOnly: true,
-    secure: new URL(c.req.url).protocol === 'https:',
-    sameSite: 'Lax',
+    secure: isHttps,
+    sameSite: isHttps ? 'None' : 'Lax',
     path: '/',
     maxAge: SESSION_MAX_AGE
   })
@@ -246,16 +247,29 @@ authRoutes.get('/github/callback', async (c) => {
     })
   )
 
+  const frontendUrl = (c.env.FRONTEND_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '')
+
   c.header('Cache-Control', 'no-store')
-  return c.redirect('/')
+  return c.redirect(usuario.papel === 'admin' ? `${frontendUrl}/admin` : `${frontendUrl}/aluno`)
 })
 
 authRoutes.get('/logout', (c) => {
-  deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' })
-  return c.redirect('/')
+  const frontendUrl = (c.env.FRONTEND_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '')
+  const isHttps = new URL(c.req.url).protocol === 'https:'
+  deleteCookie(c, SESSION_COOKIE_NAME, {
+    path: '/',
+    secure: isHttps,
+    sameSite: isHttps ? 'None' : 'Lax'
+  })
+  return c.redirect(`${frontendUrl}/`)
 })
 
 authRoutes.post('/logout', (c) => {
-  deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' })
+  const isHttps = new URL(c.req.url).protocol === 'https:'
+  deleteCookie(c, SESSION_COOKIE_NAME, {
+    path: '/',
+    secure: isHttps,
+    sameSite: isHttps ? 'None' : 'Lax'
+  })
   return c.json({ mensagem: 'Sessão encerrada com sucesso.' })
 })

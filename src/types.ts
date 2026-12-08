@@ -4,6 +4,7 @@ export type StatusMatricula = 'ativa' | 'concluida' | 'cancelada'
 export type AppBindings = CloudflareBindings & {
   SESSION_SECRET?: string
   ADMIN_GITHUB_LOGINS?: string
+  FRONTEND_URL?: string
 }
 
 export interface Usuario {
