@@ -139,6 +139,15 @@ async function syncGitHubUser(
   return usuario
 }
 
+function resolveFrontendBase(c: { env: { FRONTEND_URL?: string }; req: { url: string } }): string {
+  if (c.env.FRONTEND_URL) {
+    return c.env.FRONTEND_URL.replace(/\/+$/, '')
+  }
+  const reqUrl = new URL(c.req.url)
+  // Em produção HTTPS (Static Assets no mesmo Worker), usa a mesma origem
+  return reqUrl.protocol === 'https:' ? '' : 'http://127.0.0.1:3000'
+}
+
 export const authRoutes = new Hono<AppEnv>()
 
 authRoutes.get('/github', (c) => {
@@ -229,11 +238,17 @@ authRoutes.get('/github/callback', async (c) => {
 
   const sessionToken = await createSessionToken(usuario.id, getSessionSecret(c.env))
 
-  const isHttps = new URL(c.req.url).protocol === 'https:'
+  const reqUrl = new URL(c.req.url)
+  const isHttps = reqUrl.protocol === 'https:'
+  const frontendUrl = resolveFrontendBase(c)
+  const isCrossOrigin = Boolean(
+    frontendUrl && new URL(frontendUrl, reqUrl.origin).origin !== reqUrl.origin
+  )
+
   setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
     httpOnly: true,
     secure: isHttps,
-    sameSite: isHttps ? 'None' : 'Lax',
+    sameSite: isHttps && isCrossOrigin ? 'None' : 'Lax',
     path: '/',
     maxAge: SESSION_MAX_AGE
   })
@@ -247,29 +262,36 @@ authRoutes.get('/github/callback', async (c) => {
     })
   )
 
-  const frontendUrl = (c.env.FRONTEND_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '')
-
   c.header('Cache-Control', 'no-store')
   return c.redirect(usuario.papel === 'admin' ? `${frontendUrl}/admin` : `${frontendUrl}/aluno`)
 })
 
 authRoutes.get('/logout', (c) => {
-  const frontendUrl = (c.env.FRONTEND_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '')
-  const isHttps = new URL(c.req.url).protocol === 'https:'
+  const reqUrl = new URL(c.req.url)
+  const isHttps = reqUrl.protocol === 'https:'
+  const frontendUrl = resolveFrontendBase(c)
+  const isCrossOrigin = Boolean(
+    frontendUrl && new URL(frontendUrl, reqUrl.origin).origin !== reqUrl.origin
+  )
   deleteCookie(c, SESSION_COOKIE_NAME, {
     path: '/',
     secure: isHttps,
-    sameSite: isHttps ? 'None' : 'Lax'
+    sameSite: isHttps && isCrossOrigin ? 'None' : 'Lax'
   })
   return c.redirect(`${frontendUrl}/`)
 })
 
 authRoutes.post('/logout', (c) => {
-  const isHttps = new URL(c.req.url).protocol === 'https:'
+  const reqUrl = new URL(c.req.url)
+  const isHttps = reqUrl.protocol === 'https:'
+  const frontendUrl = resolveFrontendBase(c)
+  const isCrossOrigin = Boolean(
+    frontendUrl && new URL(frontendUrl, reqUrl.origin).origin !== reqUrl.origin
+  )
   deleteCookie(c, SESSION_COOKIE_NAME, {
     path: '/',
     secure: isHttps,
-    sameSite: isHttps ? 'None' : 'Lax'
+    sameSite: isHttps && isCrossOrigin ? 'None' : 'Lax'
   })
   return c.json({ mensagem: 'Sessão encerrada com sucesso.' })
 })

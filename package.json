@@ -5,7 +5,7 @@
     "dev": "wrangler dev",
     "front": "npm --prefix frontend run dev",
     "front:build": "npm --prefix frontend run build",
-    "deploy": "wrangler deploy --minify",
+    "deploy": "npm run front:build && wrangler deploy --minify",
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings"
   },
