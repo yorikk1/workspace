@@ -7,6 +7,7 @@
     {
       "binding": "DB",
       "database_name": "gestao-cursos-db",
+      "database_id": "454f0e12-74ee-4f14-afca-1ca614bc47f0",
       "migrations_dir": "migrations"
     }
   ],
