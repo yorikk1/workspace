@@ -130,3 +130,11 @@ Acesse **`http://127.0.0.1:3000`** no navegador e clique em **Entrar com GitHub*
 | GET | `/api/me/turmas-disponiveis` | Autenticado | Lista turmas disponíveis para matrícula |
 | POST | `/api/me/matriculas` | Autenticado | Matrícula do próprio aluno (`201`) |
 | DELETE | `/api/me/matriculas/:id` | Autenticado | Cancela uma matrícula do próprio aluno |
+
+---
+
+## Padrões de Projeto aplicados
+
+- **Repository Pattern (`src/repositories/`):** isola as consultas SQL (Cloudflare D1) das rotas HTTP, separando a camada de controle (`src/routes/`) da camada de acesso a dados (`CursoRepository`, `TurmaRepository`, `AlunoRepository`, `MatriculaRepository`).
+- **Chain of Responsibility (`src/middleware/auth.ts`):** cadeia de middlewares (`loadSession` → `requireAuth` → `requireAdmin`) que valida a sessão e permissões antes de repassar a requisição ao handler da rota.
+- **Facade / Service Pattern (`frontend/src/services/api.ts`):** `apiService` encapsula toda a comunicação HTTP via `fetch`, tratamento de erros (`ApiError`) e envio de credenciais em uma interface única para os componentes React.

@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
-import type { AppEnv, Curso, Turma } from '../types'
+import type { AppEnv } from '../types'
 import { requireAdmin, requireAuth } from '../middleware/auth'
+import { CursoRepository } from '../repositories/cursoRepository'
 import {
   isUniqueConstraintError,
   parsePositiveId,
@@ -14,18 +15,9 @@ export const cursosRoutes = new Hono<AppEnv>()
 
 // Lista todos os cursos com a quantidade de turmas vinculadas
 cursosRoutes.get('/', requireAuth, async (c) => {
-  const { results } = await c.env.DB
-    .prepare(
-      `SELECT c.id, c.nome, c.descricao, c.carga_horaria, c.criado_em,
-              COUNT(t.id) AS total_turmas
-       FROM cursos c
-       LEFT JOIN turmas t ON t.curso_id = c.id
-       GROUP BY c.id
-       ORDER BY c.nome ASC`
-    )
-    .all<Curso>()
-
-  return c.json({ dados: results })
+  const repo = new CursoRepository(c.env.DB)
+  const dados = await repo.findAll()
+  return c.json({ dados })
 })
 
 // Busca detalhes de um curso e suas turmas
@@ -35,28 +27,13 @@ cursosRoutes.get('/:id', requireAuth, async (c) => {
     return c.json({ erro: 'ID de curso inválido.' }, 400)
   }
 
-  const curso = await c.env.DB
-    .prepare('SELECT id, nome, descricao, carga_horaria, criado_em FROM cursos WHERE id = ?')
-    .bind(id)
-    .first<Curso>()
-
+  const repo = new CursoRepository(c.env.DB)
+  const curso = await repo.findById(id)
   if (!curso) {
     return c.json({ erro: 'Curso não encontrado.' }, 404)
   }
 
-  const { results: turmas } = await c.env.DB
-    .prepare(
-      `SELECT t.id, t.curso_id, t.codigo, t.nome, t.professor, t.periodo, t.vagas, t.criado_em,
-              COUNT(CASE WHEN m.status = 'ativa' THEN 1 END) AS alunos_matriculados
-       FROM turmas t
-       LEFT JOIN matriculas m ON m.turma_id = t.id
-       WHERE t.curso_id = ?
-       GROUP BY t.id
-       ORDER BY t.codigo ASC`
-    )
-    .bind(id)
-    .all<Turma>()
-
+  const turmas = await repo.findTurmasByCursoId(id)
   return c.json({ dados: { ...curso, turmas } })
 })
 
@@ -82,15 +59,8 @@ cursosRoutes.post('/', requireAdmin, async (c) => {
   }
 
   try {
-    const criado = await c.env.DB
-      .prepare(
-        `INSERT INTO cursos (nome, descricao, carga_horaria)
-         VALUES (?, ?, ?)
-         RETURNING id, nome, descricao, carga_horaria, criado_em`
-      )
-      .bind(nome, descricao, cargaHoraria)
-      .first<Curso>()
-
+    const repo = new CursoRepository(c.env.DB)
+    const criado = await repo.create({ nome, descricao, carga_horaria: cargaHoraria })
     return c.json({ mensagem: 'Curso criado com sucesso.', dados: criado }, 201)
   } catch (error) {
     if (isUniqueConstraintError(error)) {
@@ -127,20 +97,11 @@ cursosRoutes.put('/:id', requireAdmin, async (c) => {
   }
 
   try {
-    const atualizado = await c.env.DB
-      .prepare(
-        `UPDATE cursos
-         SET nome = ?, descricao = ?, carga_horaria = ?
-         WHERE id = ?
-         RETURNING id, nome, descricao, carga_horaria, criado_em`
-      )
-      .bind(nome, descricao, cargaHoraria, id)
-      .first<Curso>()
-
+    const repo = new CursoRepository(c.env.DB)
+    const atualizado = await repo.update(id, { nome, descricao, carga_horaria: cargaHoraria })
     if (!atualizado) {
       return c.json({ erro: 'Curso não encontrado.' }, 404)
     }
-
     return c.json({ mensagem: 'Curso atualizado com sucesso.', dados: atualizado })
   } catch (error) {
     if (isUniqueConstraintError(error)) {
@@ -157,12 +118,9 @@ cursosRoutes.delete('/:id', requireAdmin, async (c) => {
     return c.json({ erro: 'ID de curso inválido.' }, 400)
   }
 
-  const resultado = await c.env.DB
-    .prepare('DELETE FROM cursos WHERE id = ? RETURNING id')
-    .bind(id)
-    .first<{ id: number }>()
-
-  if (!resultado) {
+  const repo = new CursoRepository(c.env.DB)
+  const removido = await repo.remove(id)
+  if (!removido) {
     return c.json({ erro: 'Curso não encontrado.' }, 404)
   }
 

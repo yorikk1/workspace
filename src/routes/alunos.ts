@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
-import type { Aluno, AppEnv, MatriculaDetalhada } from '../types'
+import type { AppEnv } from '../types'
 import { requireAdmin } from '../middleware/auth'
+import { AlunoRepository } from '../repositories/alunoRepository'
 import {
   isUniqueConstraintError,
   isValidEmail,
@@ -18,37 +19,9 @@ alunosRoutes.use('*', requireAdmin)
 // Lista alunos com busca opcional (?q=) e total de matrículas ativas
 alunosRoutes.get('/', async (c) => {
   const q = c.req.query('q')?.trim()
-
-  if (q) {
-    const pattern = `%${q}%`
-    const { results } = await c.env.DB
-      .prepare(
-        `SELECT a.id, a.nome, a.email, a.matricula, a.usuario_id, a.github_login, a.criado_em,
-                COUNT(CASE WHEN m.status = 'ativa' THEN 1 END) AS total_matriculas
-         FROM alunos a
-         LEFT JOIN matriculas m ON m.aluno_id = a.id
-         WHERE a.nome LIKE ? OR a.email LIKE ? OR a.matricula LIKE ? OR COALESCE(a.github_login, '') LIKE ?
-         GROUP BY a.id
-         ORDER BY a.nome ASC`
-      )
-      .bind(pattern, pattern, pattern, pattern)
-      .all<Aluno>()
-
-    return c.json({ dados: results })
-  }
-
-  const { results } = await c.env.DB
-    .prepare(
-      `SELECT a.id, a.nome, a.email, a.matricula, a.usuario_id, a.github_login, a.criado_em,
-              COUNT(CASE WHEN m.status = 'ativa' THEN 1 END) AS total_matriculas
-       FROM alunos a
-       LEFT JOIN matriculas m ON m.aluno_id = a.id
-       GROUP BY a.id
-       ORDER BY a.nome ASC`
-    )
-    .all<Aluno>()
-
-  return c.json({ dados: results })
+  const repo = new AlunoRepository(c.env.DB)
+  const dados = await repo.findAll(q)
+  return c.json({ dados })
 })
 
 // Busca detalhes de um aluno e suas matrículas
@@ -58,32 +31,13 @@ alunosRoutes.get('/:id', async (c) => {
     return c.json({ erro: 'ID de aluno inválido.' }, 400)
   }
 
-  const aluno = await c.env.DB
-    .prepare(
-      'SELECT id, nome, email, matricula, usuario_id, github_login, criado_em FROM alunos WHERE id = ?'
-    )
-    .bind(id)
-    .first<Aluno>()
-
+  const repo = new AlunoRepository(c.env.DB)
+  const aluno = await repo.findById(id)
   if (!aluno) {
     return c.json({ erro: 'Aluno não encontrado.' }, 404)
   }
 
-  const { results: matriculas } = await c.env.DB
-    .prepare(
-      `SELECT m.id, m.aluno_id, m.turma_id, m.status, m.matriculado_em,
-              t.codigo AS turma_codigo, t.nome AS turma_nome, t.professor AS turma_professor,
-              t.periodo AS turma_periodo, c.id AS curso_id, c.nome AS curso_nome,
-              c.carga_horaria AS curso_carga_horaria
-       FROM matriculas m
-       INNER JOIN turmas t ON t.id = m.turma_id
-       INNER JOIN cursos c ON c.id = t.curso_id
-       WHERE m.aluno_id = ?
-       ORDER BY m.matriculado_em DESC`
-    )
-    .bind(id)
-    .all<Partial<MatriculaDetalhada>>()
-
+  const matriculas = await repo.findEnrollments(id)
   return c.json({ dados: { ...aluno, matriculas } })
 })
 
@@ -109,15 +63,8 @@ alunosRoutes.post('/', async (c) => {
   const githubLogin = githubLoginRaw ? githubLoginRaw.replace(/^@/, '') : null
 
   try {
-    const criado = await c.env.DB
-      .prepare(
-        `INSERT INTO alunos (nome, email, matricula, github_login)
-         VALUES (?, ?, ?, ?)
-         RETURNING id, nome, email, matricula, usuario_id, github_login, criado_em`
-      )
-      .bind(nome, email, matricula, githubLogin)
-      .first<Aluno>()
-
+    const repo = new AlunoRepository(c.env.DB)
+    const criado = await repo.create({ nome, email, matricula, github_login: githubLogin })
     return c.json({ mensagem: 'Aluno cadastrado com sucesso.', dados: criado }, 201)
   } catch (error) {
     if (isUniqueConstraintError(error)) {
@@ -157,20 +104,11 @@ alunosRoutes.put('/:id', async (c) => {
   const githubLogin = githubLoginRaw ? githubLoginRaw.replace(/^@/, '') : null
 
   try {
-    const atualizado = await c.env.DB
-      .prepare(
-        `UPDATE alunos
-         SET nome = ?, email = ?, matricula = ?, github_login = ?
-         WHERE id = ?
-         RETURNING id, nome, email, matricula, usuario_id, github_login, criado_em`
-      )
-      .bind(nome, email, matricula, githubLogin, id)
-      .first<Aluno>()
-
+    const repo = new AlunoRepository(c.env.DB)
+    const atualizado = await repo.update(id, { nome, email, matricula, github_login: githubLogin })
     if (!atualizado) {
       return c.json({ erro: 'Aluno não encontrado.' }, 404)
     }
-
     return c.json({ mensagem: 'Aluno atualizado com sucesso.', dados: atualizado })
   } catch (error) {
     if (isUniqueConstraintError(error)) {
@@ -190,12 +128,9 @@ alunosRoutes.delete('/:id', async (c) => {
     return c.json({ erro: 'ID de aluno inválido.' }, 400)
   }
 
-  const resultado = await c.env.DB
-    .prepare('DELETE FROM alunos WHERE id = ? RETURNING id')
-    .bind(id)
-    .first<{ id: number }>()
-
-  if (!resultado) {
+  const repo = new AlunoRepository(c.env.DB)
+  const removido = await repo.remove(id)
+  if (!removido) {
     return c.json({ erro: 'Aluno não encontrado.' }, 404)
   }
 
