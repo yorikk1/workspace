@@ -1,95 +1,71 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Github, Layers, ShieldCheck, UserCheck } from 'lucide-react'
-import type { Usuario } from '../types'
+import { useNavigate } from 'react-router-dom'
+import { Github, GraduationCap } from 'lucide-react'
 import { API_URL, apiService } from '../services/api'
-import { Layout } from '../components/Layout'
 
 export function HomePage() {
-  const [user, setUser] = useState<Usuario | null>(null)
+  const navigate = useNavigate()
   const [checking, setChecking] = useState(true)
 
   useEffect(() => {
     apiService
       .getMe()
-      .then((res) => setUser(res.dados.usuario))
-      .catch(() => setUser(null))
-      .finally(() => setChecking(false))
-  }, [])
+      .then((res) => {
+        const destino = res.dados.usuario.papel === 'admin' ? '/admin' : '/aluno'
+        navigate(destino, { replace: true })
+      })
+      .catch(() => setChecking(false))
+  }, [navigate])
 
   return (
-    <Layout user={user} activePage="home">
-      <section className="hero">
-        <div className="card" style={{ padding: '38px 28px' }}>
-          <span className="badge badge-blue" style={{ marginBottom: 12 }}>
-            React + Vite + TypeScript · API REST (OAuth 2.0 + D1)
-          </span>
-          <h1>Sistema de Gestão de Cursos, Turmas e Alunos</h1>
-          <p>
-            Front-end SPA separado consumindo a API REST em Cloudflare Workers, com autenticação via
-            GitHub OAuth 2.0 e painéis dedicados para Administrador e Aluno.
-          </p>
-
-          <div className="form-actions" style={{ justifyContent: 'center' }}>
-            {checking ? (
-              <span className="muted">Verificando sessão...</span>
-            ) : user ? (
-              <>
-                {user.papel === 'admin' && (
-                  <Link to="/admin" className="btn btn-primary">
-                    <ShieldCheck size={17} />
-                    Acessar Painel do Administrador
-                  </Link>
-                )}
-                <Link to="/aluno" className="btn btn-secondary">
-                  <UserCheck size={17} />
-                  Acessar Tela do Aluno
-                </Link>
-              </>
-            ) : (
-              <a href={`${API_URL}/auth/github`} className="btn btn-github">
-                <Github size={18} />
-                Entrar com GitHub
-              </a>
-            )}
-          </div>
-
-          <div className="feature-grid">
-            <div className="card" style={{ boxShadow: 'none' }}>
-              <strong style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                <ShieldCheck size={16} color="#2563eb" />
-                Painel Administrativo
-              </strong>
-              <p className="muted">
-                Cadastre, edite e remova cursos, turmas, alunos e gerencie matrículas com validação de
-                vagas.
-              </p>
-            </div>
-
-            <div className="card" style={{ boxShadow: 'none' }}>
-              <strong style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                <UserCheck size={16} color="#059669" />
-                Portal do Aluno
-              </strong>
-              <p className="muted">
-                Consulte suas matrículas, explore turmas disponíveis, realize matrícula online e
-                atualize seus dados.
-              </p>
-            </div>
-
-            <div className="card" style={{ boxShadow: 'none' }}>
-              <strong style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                <Layers size={16} color="#7c3aed" />
-                Arquitetura Desacoplada
-              </strong>
-              <p className="muted">
-                Front-end React em <code>127.0.0.1:3000</code> comunicando via CORS com a API em{' '}
-                <code>127.0.0.1:8787</code>.
-              </p>
-            </div>
-          </div>
+    <main
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '20px'
+      }}
+    >
+      <section
+        className="card"
+        style={{
+          width: '100%',
+          maxWidth: '400px',
+          padding: '36px 28px',
+          textAlign: 'center'
+        }}
+      >
+        <div
+          className="brand-mark"
+          style={{
+            width: 48,
+            height: 48,
+            margin: '0 auto 16px',
+            borderRadius: 12
+          }}
+        >
+          <GraduationCap size={26} />
         </div>
+
+        <h1 style={{ fontSize: '1.45rem', marginBottom: 8 }}>Gestão de Cursos</h1>
+        <p className="muted" style={{ marginBottom: 24 }}>
+          Entre com sua conta do GitHub para acessar o sistema.
+        </p>
+
+        {checking ? (
+          <p className="muted">Verificando sessão...</p>
+        ) : (
+          <a
+            href={`${API_URL}/auth/github`}
+            className="btn btn-github"
+            style={{ width: '100%' }}
+          >
+            <Github size={18} />
+            Entrar com GitHub
+          </a>
+        )}
       </section>
-    </Layout>
+    </main>
   )
 }
